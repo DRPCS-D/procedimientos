@@ -28,7 +28,7 @@ export interface Manual {
 }
 
 /** Tamaño máximo del archivo adjunto (coincide con ADJUNTO_MAX_BYTES de Code.gs). */
-export const ADJUNTO_MAX_MB = 10
+export const ADJUNTO_MAX_MB = 20
 
 export interface UsuarioApp {
   usuario: string

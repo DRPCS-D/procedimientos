@@ -41,7 +41,7 @@ var COL = {
 };
 
 // Tamaño máximo del archivo adjunto (bytes ya decodificados).
-var ADJUNTO_MAX_BYTES = 10 * 1024 * 1024;
+var ADJUNTO_MAX_BYTES = 20 * 1024 * 1024;
 
 function doGet() {
   return jsonOut_({ ok: true, service: 'procedimientos' });
