@@ -79,6 +79,15 @@ export function useManuales() {
     }
   }
 
+  async function quitarDocumento(id: string) {
+    try {
+      await callApi('quitarDocumento', conCredenciales({ id }))
+      return { error: null }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'No se pudo eliminar el documento.' }
+    }
+  }
+
   async function crearDocumento(id: string) {
     try {
       await callApi('crearDocumento', conCredenciales({ id }))
@@ -125,5 +134,6 @@ export function useManuales() {
     subirAdjunto,
     quitarAdjunto,
     crearDocumento,
+    quitarDocumento,
   }
 }

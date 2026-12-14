@@ -18,7 +18,7 @@ import type { Manual } from '@/lib/tipos'
 export default function Manuales() {
   const { esAdmin } = useAuth()
   const tabla = useAltoRestante<HTMLDivElement>()
-  const { data, loading, error, refetch, crear, editar, eliminar, marcarEdicion, subirAdjunto, quitarAdjunto, crearDocumento } =
+  const { data, loading, error, refetch, crear, editar, eliminar, marcarEdicion, subirAdjunto, quitarAdjunto, crearDocumento, quitarDocumento } =
     useManuales()
   const [busqueda, setBusqueda] = useState('')
 
@@ -150,6 +150,7 @@ export default function Manuales() {
         subirAdjunto={subirAdjunto}
         quitarAdjunto={quitarAdjunto}
         crearDocumento={crearDocumento}
+        quitarDocumento={quitarDocumento}
       />
 
       <ConfirmModal

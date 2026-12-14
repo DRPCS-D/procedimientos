@@ -64,6 +64,7 @@ function doPost(e) {
       case 'marcarEdicion': return handleMarcarEdicion_(body);
       case 'deleteManual':  return handleDeleteManual_(body);
       case 'crearDocumento': return handleCrearDocumento_(body);
+      case 'quitarDocumento': return handleQuitarDocumento_(body);
       case 'subirAdjunto':  return handleSubirAdjunto_(body);
       case 'quitarAdjunto': return handleQuitarAdjunto_(body);
       case 'listUsuarios':  return handleListUsuarios_(body);
@@ -280,6 +281,25 @@ function handleCrearDocumento_(body) {
     return rowToManual_(filaPorId_(sheet, id).valores);
   });
   return jsonOut_({ ok: true, manual: manual });
+}
+
+/** Elimina el Google Doc de un manual (va a la papelera de Drive, recuperable 30 días). */
+function handleQuitarDocumento_(body) {
+  requireAdmin_(body);
+  var id = String(body.id || '').trim();
+  if (!id) throw new Error('Falta el identificador del manual.');
+
+  var sheet = getSheet_(SHEET_MANUALES);
+  conLock_(function () {
+    var encontrada = filaPorId_(sheet, id);
+    if (!encontrada) throw new Error('El manual ya no existe.');
+    var docId = String(encontrada.valores[COL.docId] || '').trim();
+    // "editado por", docId y docUrl son columnas contiguas: una sola escritura.
+    sheet.getRange(encontrada.indice, COL.usuarioModificacion + 1, 1, 3).setValues([['', '', '']]);
+    // El archivo se descarta solo cuando la fila ya dejó de apuntar a él.
+    papelera_(docId);
+  });
+  return jsonOut_({ ok: true });
 }
 
 /**

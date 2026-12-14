@@ -1,4 +1,4 @@
-import { Paperclip, X } from 'lucide-react'
+import { FileText, Paperclip, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ export function ManualFormModal({
   subirAdjunto,
   quitarAdjunto,
   crearDocumento,
+  quitarDocumento,
 }: {
   abierto: boolean
   /** null = crear, con valor = editar */
@@ -33,6 +34,7 @@ export function ManualFormModal({
   subirAdjunto: (id: string, archivo: File) => Promise<Resultado>
   quitarAdjunto: (id: string) => Promise<Resultado>
   crearDocumento: (id: string) => Promise<Resultado>
+  quitarDocumento: (id: string) => Promise<Resultado>
 }) {
   const [titulo, setTitulo] = useState('')
   const [area, setArea] = useState('')
@@ -40,6 +42,7 @@ export function ManualFormModal({
   const [crearDoc, setCrearDoc] = useState(false)
   const [archivo, setArchivo] = useState<File | null>(null)
   const [quitar, setQuitar] = useState(false)
+  const [quitarDoc, setQuitarDoc] = useState(false)
   const [claveArchivo, setClaveArchivo] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
@@ -52,6 +55,7 @@ export function ManualFormModal({
     setCrearDoc(false)
     setArchivo(null)
     setQuitar(false)
+    setQuitarDoc(false)
     setClaveArchivo((k) => k + 1)
     setError(null)
   }, [abierto, manual])
@@ -107,9 +111,15 @@ export function ManualFormModal({
     if (id && manual && !manual.docId && crearDoc) {
       falloDoc = (await crearDocumento(id)).error
     }
+    let falloBorrarDoc: string | null = null
+    if (id && manual?.docId && quitarDoc) {
+      falloBorrarDoc = (await quitarDocumento(id)).error
+    }
     setGuardando(false)
 
-    if (falloDoc) {
+    if (falloBorrarDoc) {
+      toast.warning(`Manual guardado, pero no se pudo eliminar el documento: ${falloBorrarDoc}`)
+    } else if (falloDoc) {
       toast.warning(`Manual guardado, pero no se pudo crear el documento: ${falloDoc}`)
     } else if (falloAdjunto) {
       toast.warning(`Manual guardado, pero el archivo adjunto falló: ${falloAdjunto}`)
@@ -170,7 +180,6 @@ export function ManualFormModal({
               </span>
               <button
                 type="button"
-                id={undefined}
                 className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 title="Quitar archivo"
                 aria-label="Quitar archivo"
@@ -204,6 +213,35 @@ export function ManualFormModal({
             </p>
           )}
         </Field>
+
+        {manual?.docId && (
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Documento de Google Docs</p>
+            {quitarDoc ? (
+              <p className="text-xs text-destructive">
+                El documento se eliminará al guardar (irá a la papelera de Drive).{' '}
+                <button type="button" className="underline" onClick={() => setQuitarDoc(false)} disabled={guardando}>
+                  Deshacer
+                </button>
+              </p>
+            ) : (
+              <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                <FileText className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0 flex-1 truncate">Documento del manual</span>
+                <button
+                  type="button"
+                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive"
+                  title="Eliminar documento"
+                  aria-label="Eliminar documento"
+                  onClick={() => setQuitarDoc(true)}
+                  disabled={guardando}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {(!manual || !manual.docId) && (
           <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">

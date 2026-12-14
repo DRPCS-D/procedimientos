@@ -7,8 +7,9 @@ import { formatFecha } from '@/lib/format'
 import type { Manual } from '@/lib/tipos'
 
 /**
- * Ficha del manual. La vista previa del Google Doc va en un segundo modal que
- * reemplaza a la ficha mientras está abierto (al cerrarlo se vuelve a la ficha).
+ * Ficha del manual. La vista previa (del Google Doc o del archivo adjunto) va en
+ * un segundo modal que reemplaza a la ficha mientras está abierto (al cerrarlo
+ * se vuelve a la ficha).
  *
  * El overlay de carga tapa el iframe hasta su `onLoad`: sin esto se alcanza a
  * ver el Doc ANTERIOR un instante (el iframe conserva su contenido hasta que
@@ -30,10 +31,10 @@ export function ManualDetalleModal({
   onEditarContenido: () => void
 }) {
   const [cargandoDoc, setCargandoDoc] = useState(true)
-  const [verDoc, setVerDoc] = useState(false)
+  const [vista, setVista] = useState<'doc' | 'adjunto' | null>(null)
 
   useEffect(() => {
-    setVerDoc(false)
+    setVista(null)
   }, [manual?.id])
 
   if (!manual) return null
@@ -47,16 +48,32 @@ export function ManualDetalleModal({
   const urlEditar =
     manual.docUrl || (manual.docId ? `https://docs.google.com/document/d/${encodeURIComponent(manual.docId)}/edit` : null)
 
-  if (verDoc && urlPreview) {
+  const idAdjunto = encodeURIComponent(manual.adjuntoId || '')
+  const urlVerAdjunto = manual.adjuntoId ? `https://drive.google.com/file/d/${idAdjunto}/preview` : null
+  const urlBajarAdjunto = manual.adjuntoId ? `https://drive.google.com/uc?export=download&id=${idAdjunto}` : null
+
+  function abrirVista(cual: 'doc' | 'adjunto') {
+    setCargandoDoc(true)
+    setVista(cual)
+  }
+
+  const urlVista = vista === 'doc' ? urlPreview : vista === 'adjunto' ? urlVerAdjunto : null
+
+  if (urlVista) {
     return (
       <Modal
         abierto
         titulo={`#${manual.codigo} · ${manual.titulo}`}
-        onCerrar={() => setVerDoc(false)}
+        onCerrar={() => setVista(null)}
         ancho="max-w-4xl"
         footer={
           <>
-            {esAdmin && urlEditar && (
+            {vista === 'adjunto' && urlBajarAdjunto && (
+              <Button variant="outline" onClick={() => window.open(urlBajarAdjunto, '_blank')}>
+                <Download /> Descargar
+              </Button>
+            )}
+            {vista === 'doc' && esAdmin && urlEditar && (
               <Button
                 variant="outline"
                 onClick={() => {
@@ -67,7 +84,7 @@ export function ManualDetalleModal({
                 <SquarePen /> Editar contenido
               </Button>
             )}
-            <Button onClick={() => setVerDoc(false)}>Cerrar</Button>
+            <Button onClick={() => setVista(null)}>Cerrar</Button>
           </>
         }
       >
@@ -78,9 +95,9 @@ export function ManualDetalleModal({
             </div>
           )}
           <iframe
-            key={manual.id}
-            src={urlPreview}
-            title={manual.titulo}
+            key={`${manual.id}-${vista}`}
+            src={urlVista}
+            title={vista === 'adjunto' ? manual.adjuntoNombre : manual.titulo}
             className="size-full"
             onLoad={() => setCargandoDoc(false)}
           />
@@ -137,10 +154,7 @@ export function ManualDetalleModal({
             <Button
               variant="outline"
               className="h-12 gap-2 rounded-r-none"
-              onClick={() => {
-                setCargandoDoc(true)
-                setVerDoc(true)
-              }}
+              onClick={() => abrirVista('doc')}
             >
               <FileText className="text-primary" />
               <span>Ver documento</span>
@@ -161,23 +175,23 @@ export function ManualDetalleModal({
         ) : null}
 
         {manual.adjuntoId && (
-          <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
-            <Paperclip className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={manual.adjuntoNombre}>
-              {manual.adjuntoNombre || 'Archivo adjunto'}
-            </span>
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              className="h-12 min-w-0 gap-2 rounded-r-none"
+              title={manual.adjuntoNombre}
+              onClick={() => abrirVista('adjunto')}
+            >
+              <Paperclip className="text-primary" />
+              <span className="truncate">{manual.adjuntoNombre || 'Archivo adjunto'}</span>
+            </Button>
             <Button
               variant="outline"
               size="icon"
-              className="shrink-0"
+              className="-ml-px h-12 w-12 shrink-0 rounded-l-none"
               title="Descargar archivo adjunto"
               aria-label="Descargar archivo adjunto"
-              onClick={() =>
-                window.open(
-                  `https://drive.google.com/uc?export=download&id=${encodeURIComponent(manual.adjuntoId)}`,
-                  '_blank',
-                )
-              }
+              onClick={() => urlBajarAdjunto && window.open(urlBajarAdjunto, '_blank')}
             >
               <Download />
             </Button>
