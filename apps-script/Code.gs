@@ -16,7 +16,8 @@
  *   "Procedimientos": id | codigo | titulo | descripcion | area |
  *                     fechaCreacion | fechaModificacion |
  *                     usuarioCreador | usuarioModificacion | docId | docUrl |
- *                     adjuntoId | adjuntoNombre
+ *                     adjuntoId | adjuntoNombre |
+ *                     videoId | videoNombre | videoUrl
  *   "Usuarios":      usuario | password | rol | activo
  */
 
@@ -37,7 +38,8 @@ var COL = {
   id: 0, codigo: 1, titulo: 2, descripcion: 3, area: 4,
   fechaCreacion: 5, fechaModificacion: 6,
   usuarioCreador: 7, usuarioModificacion: 8, docId: 9, docUrl: 10,
-  adjuntoId: 11, adjuntoNombre: 12
+  adjuntoId: 11, adjuntoNombre: 12,
+  videoId: 13, videoNombre: 14, videoUrl: 15
 };
 
 // Tamaño máximo del archivo adjunto (bytes ya decodificados).
@@ -67,6 +69,9 @@ function doPost(e) {
       case 'quitarDocumento': return handleQuitarDocumento_(body);
       case 'subirAdjunto':  return handleSubirAdjunto_(body);
       case 'quitarAdjunto': return handleQuitarAdjunto_(body);
+      case 'subirVideo':    return handleSubirVideo_(body);
+      case 'enlazarVideo':  return handleEnlazarVideo_(body);
+      case 'quitarVideo':   return handleQuitarVideo_(body);
       case 'listUsuarios':  return handleListUsuarios_(body);
       case 'createUsuario': return handleCreateUsuario_(body);
       case 'updateUsuario': return handleUpdateUsuario_(body);
@@ -150,9 +155,10 @@ function handleListManuales_(body) {
   for (var i = 1; i < rows.length; i++) {
     if (!String(rows[i][COL.id]).trim()) continue;
     var m = rowToManual_(rows[i]);
-    // La FECHA de "modificado" sale de la modificación real del Google Doc.
+    // La FECHA de "modificado" es la más reciente entre la guardada en la hoja
+    // (descripción, adjunto, video) y la modificación real del Google Doc.
     // El "editado por" sale de la ficha: lo guarda quien pulsa "Editar contenido".
-    m.fechaModificacion = fechaModDoc_(m.docId, m.fechaCreacion);
+    m.fechaModificacion = masReciente_(m.fechaModificacion, fechaModDoc_(m.docId, m.fechaCreacion));
     manuales.push(m);
   }
   // Más recientes primero.
@@ -229,6 +235,9 @@ function handleCreateManual_(body) {
       fila[COL.docUrl] = docUrl;
       fila[COL.adjuntoId] = '';
       fila[COL.adjuntoNombre] = '';
+      fila[COL.videoId] = '';
+      fila[COL.videoNombre] = '';
+      fila[COL.videoUrl] = '';
       sheet.appendRow(fila);
       return rowToManual_(filaPorId_(sheet, id).valores);
     } catch (e) {
@@ -294,6 +303,10 @@ function handleQuitarDocumento_(body) {
     var encontrada = filaPorId_(sheet, id);
     if (!encontrada) throw new Error('El manual ya no existe.');
     var docId = String(encontrada.valores[COL.docId] || '').trim();
+    // La fecha que aportaba el Doc se guarda en la hoja para no perderla al eliminarlo.
+    var fechaDoc = fechaModDoc_(docId, normalizarFecha_(encontrada.valores[COL.fechaCreacion]));
+    var guardada = normalizarFecha_(encontrada.valores[COL.fechaModificacion]);
+    sheet.getRange(encontrada.indice, COL.fechaModificacion + 1).setValue(masReciente_(guardada, fechaDoc));
     // "editado por", docId y docUrl son columnas contiguas: una sola escritura.
     sheet.getRange(encontrada.indice, COL.usuarioModificacion + 1, 1, 3).setValues([['', '', '']]);
     // El archivo se descarta solo cuando la fila ya dejó de apuntar a él.
@@ -302,12 +315,77 @@ function handleQuitarDocumento_(body) {
   return jsonOut_({ ok: true });
 }
 
-/**
- * Sube (o reemplaza) el archivo adjunto de un manual.
- * body: { id, nombre, tipo, datos } con `datos` en base64 (sin prefijo data:).
- */
+/** Sube (o reemplaza) el archivo adjunto de un manual. */
 function handleSubirAdjunto_(body) {
   requireAdmin_(body);
+  return subirArchivo_(body, function (encontrada, sheet, fileId, nombre) {
+    sheet.getRange(encontrada.indice, COL.adjuntoId + 1, 1, 2).setValues([[fileId, nombre]]);
+    return String(encontrada.valores[COL.adjuntoId] || '').trim();
+  });
+}
+
+/** Sube (o reemplaza) el video de un manual; si había un enlace, lo sustituye. */
+function handleSubirVideo_(body) {
+  requireAdmin_(body);
+  if (String(body.tipo || '').indexOf('video/') !== 0) {
+    throw new Error('El archivo no es un video.');
+  }
+  return subirArchivo_(body, function (encontrada, sheet, fileId, nombre) {
+    return escribirVideo_(sheet, encontrada, fileId, nombre, '');
+  });
+}
+
+/** Guarda como video de un manual un enlace de YouTube o Google Drive. */
+function handleEnlazarVideo_(body) {
+  requireAdmin_(body);
+  var id = String(body.id || '').trim();
+  if (!id) throw new Error('Falta el identificador del manual.');
+  var url = String(body.url || '').trim();
+  if (url.length > 500 || !/^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be|drive\.google\.com)\//i.test(url)) {
+    throw new Error('El enlace debe ser de YouTube o de Google Drive.');
+  }
+
+  var sheet = getSheet_(SHEET_MANUALES);
+  conLock_(function () {
+    var encontrada = filaPorId_(sheet, id);
+    if (!encontrada) throw new Error('El manual ya no existe.');
+    // Si antes había un video subido, su archivo va a la papelera.
+    var anteriorId = escribirVideo_(sheet, encontrada, '', '', url);
+    marcarModificado_(sheet, encontrada);
+    papelera_(anteriorId);
+  });
+  return jsonOut_({ ok: true });
+}
+
+/** Quita el video de un manual (si era un archivo subido, va a la papelera de Drive). */
+function handleQuitarVideo_(body) {
+  requireAdmin_(body);
+  var id = String(body.id || '').trim();
+  if (!id) throw new Error('Falta el identificador del manual.');
+
+  var sheet = getSheet_(SHEET_MANUALES);
+  conLock_(function () {
+    var encontrada = filaPorId_(sheet, id);
+    if (!encontrada) throw new Error('El manual ya no existe.');
+    var anteriorId = escribirVideo_(sheet, encontrada, '', '', '');
+    marcarModificado_(sheet, encontrada);
+    papelera_(anteriorId);
+  });
+  return jsonOut_({ ok: true });
+}
+
+/** Escribe las tres columnas del video y devuelve el id del archivo que había antes. */
+function escribirVideo_(sheet, encontrada, videoId, videoNombre, videoUrl) {
+  sheet.getRange(encontrada.indice, COL.videoId + 1, 1, 3).setValues([[videoId, videoNombre, videoUrl]]);
+  return String(encontrada.valores[COL.videoId] || '').trim();
+}
+
+/**
+ * Sube un archivo a la carpeta y lo asocia a un manual.
+ * body: { id, nombre, tipo, datos } con `datos` en base64 (sin prefijo data:).
+ * `guardar` escribe la fila (dentro del lock) y devuelve el id del archivo anterior.
+ */
+function subirArchivo_(body, guardar) {
   var id = String(body.id || '').trim();
   if (!id) throw new Error('Falta el identificador del manual.');
   var nombre = String(body.nombre || '').trim().replace(/[\\\/:*?"<>|]/g, '_').slice(0, 120);
@@ -330,16 +408,18 @@ function handleSubirAdjunto_(body) {
     var blob = Utilities.newBlob(bytes, String(body.tipo || 'application/octet-stream'),
       String(encontrada.valores[COL.codigo]) + ' - ' + nombre);
     var file = folder.createFile(blob);
+    var anteriorId;
     try {
       compartirLectura_(file);
-      sheet.getRange(encontrada.indice, COL.adjuntoId + 1, 1, 2).setValues([[file.getId(), nombre]]);
+      anteriorId = guardar(encontrada, sheet, file.getId(), nombre);
+      marcarModificado_(sheet, encontrada);
     } catch (e) {
       papelera_(file.getId()); // no dejar el archivo nuevo huérfano si la fila no se actualizó
       throw e;
     }
 
     // Solo cuando la fila ya apunta al archivo nuevo se manda el anterior a la papelera.
-    papelera_(String(encontrada.valores[COL.adjuntoId] || '').trim());
+    papelera_(anteriorId);
     return rowToManual_(filaPorId_(sheet, id).valores);
   }, 30000);
   return jsonOut_({ ok: true, manual: manual });
@@ -357,9 +437,22 @@ function handleQuitarAdjunto_(body) {
     if (!encontrada) throw new Error('El manual ya no existe.');
     var adjuntoId = String(encontrada.valores[COL.adjuntoId] || '').trim();
     sheet.getRange(encontrada.indice, COL.adjuntoId + 1, 1, 2).setValues([['', '']]);
+    marcarModificado_(sheet, encontrada);
     papelera_(adjuntoId);
   });
   return jsonOut_({ ok: true });
+}
+
+/** Anota en la hoja que el manual se modificó ahora. */
+function marcarModificado_(sheet, encontrada) {
+  sheet.getRange(encontrada.indice, COL.fechaModificacion + 1).setValue(new Date().toISOString());
+}
+
+/** De dos fechas ISO (o ''), devuelve la más reciente. */
+function masReciente_(a, b) {
+  if (!a) return b || '';
+  if (!b) return a;
+  return new Date(b).getTime() > new Date(a).getTime() ? b : a;
 }
 
 /** Devuelve el siguiente código: el mayor número existente + 1 (empieza en 1). */
@@ -386,13 +479,16 @@ function handleUpdateManual_(body) {
   var sheet = getSheet_(SHEET_MANUALES);
 
   // El código es automático y no se modifica. Solo se actualizan los datos de
-  // la ficha. NO se toca "modificado" (eso refleja cambios del Google Doc) ni
-  // se renombra el Doc (renombrarlo alteraría su fecha de modificación).
+  // la ficha. "modificado" solo cambia si cambia la descripción (no por título o
+  // área). No se renombra el Doc (renombrarlo alteraría su fecha de modificación).
   var manual = conLock_(function () {
     var encontrada = filaPorId_(sheet, id);
     if (!encontrada) throw new Error('El manual ya no existe.');
+    var antes = String(encontrada.valores[COL.descripcion]).replace(/\r\n/g, '\n').trim();
+    var cambioDescripcion = antes !== descripcion.replace(/\r\n/g, '\n');
     // título, descripción y área son columnas contiguas: una sola escritura.
     sheet.getRange(encontrada.indice, COL.titulo + 1, 1, 3).setValues([[titulo, descripcion, area]]);
+    if (cambioDescripcion) marcarModificado_(sheet, encontrada);
     return rowToManual_(filaPorId_(sheet, id).valores);
   });
 
@@ -429,7 +525,8 @@ function handleDeleteManual_(body) {
     if (!encontrada) throw new Error('El manual ya no existe.');
     var ids = {
       docId: String(encontrada.valores[COL.docId] || '').trim(),
-      adjuntoId: String(encontrada.valores[COL.adjuntoId] || '').trim()
+      adjuntoId: String(encontrada.valores[COL.adjuntoId] || '').trim(),
+      videoId: String(encontrada.valores[COL.videoId] || '').trim()
     };
     sheet.deleteRow(encontrada.indice);
     return ids;
@@ -437,6 +534,7 @@ function handleDeleteManual_(body) {
 
   // Los archivos van a la papelera (recuperables 30 días desde Drive), ya fuera del lock.
   papelera_(archivos.adjuntoId);
+  papelera_(archivos.videoId);
   papelera_(archivos.docId);
 
   return jsonOut_({ ok: true });
@@ -628,7 +726,10 @@ function rowToManual_(row) {
     docId: String(row[COL.docId] || ''),
     docUrl: String(row[COL.docUrl] || ''),
     adjuntoId: String(row[COL.adjuntoId] || ''),
-    adjuntoNombre: String(row[COL.adjuntoNombre] || '')
+    adjuntoNombre: String(row[COL.adjuntoNombre] || ''),
+    videoId: String(row[COL.videoId] || ''),
+    videoNombre: String(row[COL.videoNombre] || ''),
+    videoUrl: String(row[COL.videoUrl] || '')
   };
 }
 

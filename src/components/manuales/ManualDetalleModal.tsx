@@ -1,10 +1,11 @@
-import { FileText, Loader2, Download, Paperclip, Pencil, SquarePen, Trash2 } from 'lucide-react'
+import { FileText, Loader2, Download, Paperclip, Pencil, SquarePen, Trash2, Video } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { formatFecha } from '@/lib/format'
 import type { Manual } from '@/lib/tipos'
+import { urlVideoIncrustado } from '@/lib/video'
 
 /**
  * Ficha del manual. La vista previa (del Google Doc o del archivo adjunto) va en
@@ -31,7 +32,7 @@ export function ManualDetalleModal({
   onEditarContenido: () => void
 }) {
   const [cargandoDoc, setCargandoDoc] = useState(true)
-  const [vista, setVista] = useState<'doc' | 'adjunto' | null>(null)
+  const [vista, setVista] = useState<'doc' | 'adjunto' | 'video' | null>(null)
 
   useEffect(() => {
     setVista(null)
@@ -52,12 +53,19 @@ export function ManualDetalleModal({
   const urlVerAdjunto = manual.adjuntoId ? `https://drive.google.com/file/d/${idAdjunto}/preview` : null
   const urlBajarAdjunto = manual.adjuntoId ? `https://drive.google.com/uc?export=download&id=${idAdjunto}` : null
 
-  function abrirVista(cual: 'doc' | 'adjunto') {
+  const idVideo = encodeURIComponent(manual.videoId || '')
+  const urlVerVideo = manual.videoId
+    ? `https://drive.google.com/file/d/${idVideo}/preview`
+    : urlVideoIncrustado(manual.videoUrl || '')
+  const urlBajarVideo = manual.videoId ? `https://drive.google.com/uc?export=download&id=${idVideo}` : null
+
+  function abrirVista(cual: 'doc' | 'adjunto' | 'video') {
     setCargandoDoc(true)
     setVista(cual)
   }
 
-  const urlVista = vista === 'doc' ? urlPreview : vista === 'adjunto' ? urlVerAdjunto : null
+  const urlVista =
+    vista === 'doc' ? urlPreview : vista === 'adjunto' ? urlVerAdjunto : vista === 'video' ? urlVerVideo : null
 
   if (urlVista) {
     return (
@@ -70,6 +78,11 @@ export function ManualDetalleModal({
           <>
             {vista === 'adjunto' && urlBajarAdjunto && (
               <Button variant="outline" onClick={() => window.open(urlBajarAdjunto, '_blank')}>
+                <Download /> Descargar
+              </Button>
+            )}
+            {vista === 'video' && urlBajarVideo && (
+              <Button variant="outline" onClick={() => window.open(urlBajarVideo, '_blank')}>
                 <Download /> Descargar
               </Button>
             )}
@@ -98,6 +111,8 @@ export function ManualDetalleModal({
             key={`${manual.id}-${vista}`}
             src={urlVista}
             title={vista === 'adjunto' ? manual.adjuntoNombre : manual.titulo}
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
             className="size-full"
             onLoad={() => setCargandoDoc(false)}
           />
@@ -173,6 +188,31 @@ export function ManualDetalleModal({
             )}
           </div>
         ) : null}
+
+        {urlVerVideo && (
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              className={urlBajarVideo ? 'h-12 gap-2 rounded-r-none' : 'h-12 gap-2'}
+              onClick={() => abrirVista('video')}
+            >
+              <Video className="text-primary" />
+              <span>Ver video</span>
+            </Button>
+            {urlBajarVideo && (
+              <Button
+                variant="outline"
+                size="icon"
+                className="-ml-px h-12 w-12 shrink-0 rounded-l-none"
+                title="Descargar video"
+                aria-label="Descargar video"
+                onClick={() => window.open(urlBajarVideo, '_blank')}
+              >
+                <Download />
+              </Button>
+            )}
+          </div>
+        )}
 
         {manual.adjuntoId && (
           <div className="flex justify-end">

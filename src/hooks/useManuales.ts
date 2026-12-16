@@ -79,6 +79,34 @@ export function useManuales() {
     }
   }
 
+  async function subirVideo(id: string, archivo: File) {
+    try {
+      const datos = await leerBase64(archivo)
+      await callApi('subirVideo', conCredenciales({ id, nombre: archivo.name, tipo: archivo.type, datos }), 120000)
+      return { error: null }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'No se pudo subir el video.' }
+    }
+  }
+
+  async function enlazarVideo(id: string, url: string) {
+    try {
+      await callApi('enlazarVideo', conCredenciales({ id, url }))
+      return { error: null }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'No se pudo guardar el enlace del video.' }
+    }
+  }
+
+  async function quitarVideo(id: string) {
+    try {
+      await callApi('quitarVideo', conCredenciales({ id }))
+      return { error: null }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'No se pudo quitar el video.' }
+    }
+  }
+
   async function quitarDocumento(id: string) {
     try {
       await callApi('quitarDocumento', conCredenciales({ id }))
@@ -133,6 +161,9 @@ export function useManuales() {
     marcarEdicion,
     subirAdjunto,
     quitarAdjunto,
+    subirVideo,
+    enlazarVideo,
+    quitarVideo,
     crearDocumento,
     quitarDocumento,
   }

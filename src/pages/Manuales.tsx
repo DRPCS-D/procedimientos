@@ -21,7 +21,7 @@ const SIN_AREA = '__sin_area__'
 export default function Manuales() {
   const { esAdmin } = useAuth()
   const tabla = useAltoRestante<HTMLDivElement>()
-  const { data, loading, error, refetch, crear, editar, eliminar, marcarEdicion, subirAdjunto, quitarAdjunto, crearDocumento, quitarDocumento } =
+  const { data, loading, error, refetch, crear, editar, eliminar, marcarEdicion, subirAdjunto, quitarAdjunto, subirVideo, enlazarVideo, quitarVideo, crearDocumento, quitarDocumento } =
     useManuales()
   const [busqueda, setBusqueda] = useState('')
   const [filtroArea, setFiltroArea] = useState('')
@@ -188,6 +188,9 @@ export default function Manuales() {
         editar={editar}
         subirAdjunto={subirAdjunto}
         quitarAdjunto={quitarAdjunto}
+        subirVideo={subirVideo}
+        enlazarVideo={enlazarVideo}
+        quitarVideo={quitarVideo}
         crearDocumento={crearDocumento}
         quitarDocumento={quitarDocumento}
       />
@@ -200,13 +203,8 @@ export default function Manuales() {
         mensaje={
           <>
             ¿Borrar <strong>{modalBorrar?.titulo}</strong> (#{modalBorrar?.codigo})?
-            {modalBorrar?.docId && modalBorrar.adjuntoId
-              ? ' El documento de Google Docs y el archivo adjunto se moverán a la papelera de tu Drive.'
-              : modalBorrar?.docId
-                ? ' El documento de Google Docs se moverá a la papelera de tu Drive.'
-                : modalBorrar?.adjuntoId
-                  ? ' El archivo adjunto se moverá a la papelera de tu Drive.'
-                  : ''}
+            {(modalBorrar?.docId || modalBorrar?.adjuntoId || modalBorrar?.videoId) &&
+              ' Sus archivos (documento, adjunto y video subido) se moverán a la papelera de tu Drive.'}
           </>
         }
         onCancelar={() => setModalBorrar(null)}

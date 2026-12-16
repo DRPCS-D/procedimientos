@@ -25,9 +25,14 @@ export interface Manual {
   docUrl: string
   adjuntoId: string
   adjuntoNombre: string
+  /** Video subido desde la app (archivo en Drive). Excluyente con `videoUrl`. */
+  videoId: string
+  videoNombre: string
+  /** Video enlazado de YouTube o Google Drive. */
+  videoUrl: string
 }
 
-/** Tamaño máximo del archivo adjunto (coincide con ADJUNTO_MAX_BYTES de Code.gs). */
+/** Tamaño máximo del archivo adjunto y del video subido (coincide con ADJUNTO_MAX_BYTES de Code.gs). */
 export const ADJUNTO_MAX_MB = 20
 
 export interface UsuarioApp {

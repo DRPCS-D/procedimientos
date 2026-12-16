@@ -1,4 +1,4 @@
-import { FileText, Paperclip, Trash2, X } from 'lucide-react'
+import { FileText, Paperclip, Trash2, Video, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { Field, Input, Textarea } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import type { DatosManual } from '@/hooks/useManuales'
 import { ADJUNTO_MAX_MB, type Manual } from '@/lib/tipos'
+import { urlVideoIncrustado } from '@/lib/video'
 
 type Resultado = { error: string | null }
 
@@ -20,6 +21,9 @@ export function ManualFormModal({
   editar,
   subirAdjunto,
   quitarAdjunto,
+  subirVideo,
+  enlazarVideo,
+  quitarVideo,
   crearDocumento,
   quitarDocumento,
 }: {
@@ -33,6 +37,9 @@ export function ManualFormModal({
   editar: (id: string, datos: DatosManual) => Promise<Resultado>
   subirAdjunto: (id: string, archivo: File) => Promise<Resultado>
   quitarAdjunto: (id: string) => Promise<Resultado>
+  subirVideo: (id: string, archivo: File) => Promise<Resultado>
+  enlazarVideo: (id: string, url: string) => Promise<Resultado>
+  quitarVideo: (id: string) => Promise<Resultado>
   crearDocumento: (id: string) => Promise<Resultado>
   quitarDocumento: (id: string) => Promise<Resultado>
 }) {
@@ -43,6 +50,9 @@ export function ManualFormModal({
   const [archivo, setArchivo] = useState<File | null>(null)
   const [quitar, setQuitar] = useState(false)
   const [quitarDoc, setQuitarDoc] = useState(false)
+  const [video, setVideo] = useState<File | null>(null)
+  const [enlace, setEnlace] = useState('')
+  const [quitarVid, setQuitarVid] = useState(false)
   const [claveArchivo, setClaveArchivo] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
@@ -56,6 +66,9 @@ export function ManualFormModal({
     setArchivo(null)
     setQuitar(false)
     setQuitarDoc(false)
+    setVideo(null)
+    setEnlace('')
+    setQuitarVid(false)
     setClaveArchivo((k) => k + 1)
     setError(null)
   }, [abierto, manual])
@@ -72,10 +85,36 @@ export function ManualFormModal({
     if (f) setQuitar(false)
   }
 
+  function elegirVideo(f: File | null) {
+    const problema = !f
+      ? null
+      : !f.type.startsWith('video/')
+        ? 'El archivo elegido no es un video.'
+        : f.size > ADJUNTO_MAX_MB * 1024 * 1024
+          ? `El video supera los ${ADJUNTO_MAX_MB} MB. Súbelo a YouTube o Drive y pega el enlace.`
+          : null
+    setError(problema)
+    if (problema) {
+      setVideo(null)
+      setClaveArchivo((k) => k + 1)
+      return
+    }
+    setVideo(f)
+    if (f) {
+      setEnlace('')
+      setQuitarVid(false)
+    }
+  }
+
   async function onGuardar() {
     const t = titulo.trim()
     if (!t) {
       setError('El título es obligatorio.')
+      return
+    }
+    const url = enlace.trim()
+    if (url && !urlVideoIncrustado(url)) {
+      setError('El enlace del video debe ser de YouTube o de un archivo de Google Drive.')
       return
     }
     setGuardando(true)
@@ -107,6 +146,14 @@ export function ManualFormModal({
     } else if (id && manual && quitar && manual.adjuntoId) {
       falloAdjunto = (await quitarAdjunto(id)).error
     }
+    let falloVideo: string | null = null
+    if (id && video) {
+      falloVideo = (await subirVideo(id, video)).error
+    } else if (id && url) {
+      falloVideo = (await enlazarVideo(id, url)).error
+    } else if (id && manual && quitarVid) {
+      falloVideo = (await quitarVideo(id)).error
+    }
     let falloDoc: string | null = null
     if (id && manual && !manual.docId && crearDoc) {
       falloDoc = (await crearDocumento(id)).error
@@ -123,6 +170,8 @@ export function ManualFormModal({
       toast.warning(`Manual guardado, pero no se pudo crear el documento: ${falloDoc}`)
     } else if (falloAdjunto) {
       toast.warning(`Manual guardado, pero el archivo adjunto falló: ${falloAdjunto}`)
+    } else if (falloVideo) {
+      toast.warning(`Manual guardado, pero el video falló: ${falloVideo}`)
     } else {
       toast.success(manual ? 'Manual actualizado.' : crearDoc ? 'Manual creado con su documento.' : 'Manual creado.')
     }
@@ -130,6 +179,9 @@ export function ManualFormModal({
   }
 
   const adjuntoActual = manual?.adjuntoId && !quitar ? manual.adjuntoNombre || 'Archivo adjunto' : null
+
+  const videoActual =
+    (manual?.videoId || manual?.videoUrl) && !quitarVid ? manual.videoNombre || manual.videoUrl : null
 
   return (
     <Modal
@@ -143,7 +195,7 @@ export function ManualFormModal({
           </Button>
           <Button onClick={onGuardar} disabled={guardando}>
             {guardando
-              ? archivo
+              ? archivo || video
                 ? 'Subiendo…'
                 : !manual && crearDoc
                   ? 'Creando documento…'
@@ -213,6 +265,68 @@ export function ManualFormModal({
             </p>
           )}
         </Field>
+
+        <div className="space-y-2">
+          {video || videoActual ? (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Video</p>
+              <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                <Video className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate" title={video?.name ?? videoActual ?? ''}>
+                  {video?.name ?? videoActual}
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  title="Quitar video"
+                  aria-label="Quitar video"
+                  onClick={() => {
+                    if (video) {
+                      setVideo(null)
+                      setClaveArchivo((k) => k + 1)
+                    } else setQuitarVid(true)
+                  }}
+                  disabled={guardando}
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <Field label="Video" hint={`Opcional. Un video, máximo ${ADJUNTO_MAX_MB} MB.`}>
+                <Input
+                  key={claveArchivo}
+                  type="file"
+                  name="video"
+                  accept="video/*"
+                  className="h-auto cursor-pointer py-1.5 file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-xs file:font-medium"
+                  onChange={(e) => elegirVideo(e.target.files?.[0] ?? null)}
+                  disabled={guardando}
+                />
+              </Field>
+              <Field hint="Si el video es más grande, pega su enlace.">
+                <Input
+                  type="url"
+                  name="enlaceVideo"
+                  aria-label="Enlace del video"
+                  placeholder="Enlace de YouTube o Google Drive"
+                  value={enlace}
+                  onChange={(e) => setEnlace(e.target.value)}
+                  disabled={guardando}
+                />
+              </Field>
+            </>
+          )}
+          {quitarVid && (manual?.videoId || manual?.videoUrl) && (
+            <p className="text-xs text-muted-foreground">
+              El video actual se quitará al guardar.{' '}
+              <button type="button" className="underline" onClick={() => setQuitarVid(false)}>
+                Deshacer
+              </button>
+            </p>
+          )}
+        </div>
 
         {manual?.docId && (
           <div>
